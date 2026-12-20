@@ -1,0 +1,739 @@
+-- Phantom ware reborn v1 (beta) — Obsidian + Orbiter (fixed)
+
+local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+
+if not isfolder then isfolder = function() return false end end
+if not makefolder then makefolder = function() end end
+if not isfile then isfile = function() return false end end
+if not listfiles then listfiles = function() return {} end end
+if not readfile then readfile = function() return "" end end
+if not writefile then writefile = function() end end
+if not delfile then delfile = function() end end
+
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+
+local PhantomScheme = {
+    FontColor = "ffffff", MainColor = "124126", AccentColor = "5aeb91",
+    BackgroundColor = "081c11", OutlineColor = "1e693a",
+    BackgroundImage = "", FontFace = "Code",
+}
+
+ThemeManager:SetLibrary(Library)
+pcall(function() ThemeManager:SetFolder("PhantomWareReborn") end)
+ThemeManager.BuiltInThemes["Default"] = { 1, PhantomScheme }
+
+SaveManager:SetLibrary(Library)
+pcall(function() SaveManager:SetFolder("PhantomWareReborn") end)
+SaveManager:IgnoreThemeSettings()
+
+Library.Scheme.BackgroundColor = Color3.fromRGB(8, 28, 17)
+Library.Scheme.MainColor = Color3.fromRGB(18, 65, 38)
+Library.Scheme.AccentColor = Color3.fromRGB(90, 235, 145)
+Library.Scheme.OutlineColor = Color3.fromRGB(30, 105, 58)
+Library.Scheme.FontColor = Color3.fromRGB(255, 255, 255)
+
+local Window = Library:CreateWindow({
+    Title = "Phantom ware reborn v1 (beta)",
+    Footer = "Phantom Ware reborn",
+    Center = true,
+    Resizable = true,
+    AutoShow = true,
+})
+
+local MainTab = Window:AddTab("Main", "4483345998")
+Window:AddTab("TCO", "4483345998")
+Window:AddTab("Visual", "4483345998")
+Window:AddTab("Antis", "4483345998")
+Window:AddTab("Ai", "4483345998")
+Window:AddTab("Spoofers", "4483345998")
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+
+pcall(function() workspace.StreamingEnabled = false end)
+
+local orbiting = false
+local orbitStartTime = tick()
+local tracked = {}
+local idxCounter = 0
+local targetPlayer = player
+
+local audioVisualizerEnabled = true
+local maxRadiusBoost = 8
+local visualizerSensitivity = 1
+local smoothingFactor = 0.15
+local currentRadiusBoost = 0
+local loudnessThreshold = 50
+
+local currentSpeed = 2
+local currentSize = 5
+local currentHeight = 3
+local voidTpEnabled = false
+local visText = "HI"
+local BOOM_LONG = 3.2
+
+local orbitPresets = {
+    ["Circle"]        = {radius=5,   speed=0.5,  circleH=true},
+    ["Text"]          = {radius=5,   speed=0.5,  textVis=true},
+    ["Torus"]         = {radius=4,   speed=0.5,  torus=true},
+    ["Star"]          = {radius=6,   speed=0.5,  star=true},
+    ["Keys"]          = {radius=4,   speed=0.5,  keys=true},
+    ["Trefoil"]       = {radius=4,   speed=0.5,  knot=true},
+    ["Wavy Circle"]   = {radius=5,   speed=0.5,  wavy=true},
+    ["Back Infinity"] = {radius=4,   speed=0.52, backInfinity=true},
+    ["Line"]          = {radius=1.25, speed=1.5,  line=true},
+    ["Wings"]         = {radius=1,   speed=0.5,  wings=true},
+    ["Wings2"]        = {radius=1,   speed=0.5,  wingsV2=true},
+    ["Infini"]        = {radius=4,   speed=0.5,  infini=true},
+    ["Wave"]          = {radius=5,   speed=0.8,  wave=true},
+    ["Wobble"]        = {radius=5,   speed=0.5,  wobble=true},
+    ["Spiral"]        = {radius=4,   speed=0.6,  spiral=true},
+}
+local activePresetName = "Circle"
+local activePreset = orbitPresets[activePresetName]
+
+local function countTracked()
+    local n = 0
+    for _ in pairs(tracked) do n = n + 1 end
+    return n
+end
+local function safePcall(fn, ...) return pcall(fn, ...) end
+
+local font = {
+    ["A"]={"010","101","111","101","101"}, ["B"]={"110","101","110","101","110"},
+    ["C"]={"011","100","100","100","011"}, ["D"]={"110","101","101","101","110"},
+    ["E"]={"111","100","110","100","111"}, ["F"]={"111","100","110","100","100"},
+    ["G"]={"011","100","101","101","011"}, ["H"]={"101","101","111","101","101"},
+    ["I"]={"111","010","010","010","111"}, ["J"]={"001","001","001","101","010"},
+    ["K"]={"101","101","110","101","101"}, ["L"]={"100","100","100","100","111"},
+    ["M"]={"101","111","111","101","101"}, ["N"]={"101","111","111","111","101"},
+    ["O"]={"010","101","101","101","010"}, ["P"]={"110","101","110","100","100"},
+    ["Q"]={"010","101","101","110","011"}, ["R"]={"110","101","110","101","101"},
+    ["S"]={"011","100","010","001","110"}, ["T"]={"111","010","010","010","010"},
+    ["U"]={"101","101","101","101","111"}, ["V"]={"101","101","101","101","010"},
+    ["W"]={"101","101","111","111","101"}, ["X"]={"101","101","010","101","101"},
+    ["Y"]={"101","101","010","010","010"}, ["Z"]={"111","001","010","100","111"},
+    ["0"]={"111","101","101","101","111"}, ["1"]={"010","110","010","010","111"},
+    ["2"]={"110","001","010","100","111"}, ["3"]={"110","001","010","001","110"},
+    ["4"]={"101","101","111","001","001"}, ["5"]={"111","100","110","001","110"},
+    ["6"]={"011","100","111","101","111"}, ["7"]={"111","001","010","010","010"},
+    ["8"]={"111","101","111","101","111"}, ["9"]={"111","101","111","001","110"},
+    [" "]={"000","000","000","000","000"},
+}
+
+local function rollingTilt(i, total, t, speed, phaseShift)
+    phaseShift = phaseShift or 0
+    local norm = (i - 1) / math.max(1, total - 1) * 2 - 1
+    local dir = norm >= 0 and 1 or -1
+    local osc = math.sin(t * speed * 0.5 + i * 0.4 + phaseShift)
+    return dir * math.rad(25) * math.abs(osc)
+end
+
+local function computeTargetCF(index, t, hrp)
+    local preset = activePreset
+    local total = math.max(1, countTracked())
+    local i = index or 1
+
+    local baseVal = math.max(1, preset.radius or 5)
+    local radiusMultiplier = 1 + (currentRadiusBoost / baseVal)
+    local radius = currentSize * radiusMultiplier
+    local jX = math.sin(i * 1.37) * 0.07
+    local jZ = math.cos(i * 0.97) * 0.05
+
+    if preset.textVis then
+        local text = visText or "HI"
+        local points = {}
+        local cursorX = 0
+        for char in text:gmatch(".") do
+            local charData = font[char] or font[" "]
+            for row = 1, 5 do
+                local rowStr = charData[row]
+                for col = 1, 3 do
+                    if rowStr:sub(col, col) == "1" then
+                        table.insert(points, {x = cursorX + col, y = 6 - row})
+                    end
+                end
+            end
+            cursorX = cursorX + 4
+        end
+        local totalPoints = #points
+        if totalPoints > 0 then
+            local ptIndex = ((i - 1) % totalPoints) + 1
+            local overlap = math.floor((i - 1) / totalPoints)
+            local pt = points[ptIndex]
+            local textWidth = cursorX - 1
+            local offsetX = -(textWidth / 2)
+            local scale = currentSize * 0.15
+            local localPos = Vector3.new(
+                (pt.x + offsetX) * scale + (overlap * 0.15),
+                currentHeight + pt.y * scale + (overlap * 0.15),
+                -2
+            )
+            localPos = localPos + Vector3.new(0, math.sin(t * currentSpeed + i) * 0.2, 0)
+            local worldPos = hrp.CFrame:PointToWorldSpace(localPos)
+            local camLook = workspace.CurrentCamera.CFrame.LookVector
+            return worldPos, CFrame.lookAt(worldPos, worldPos + camLook)
+        end
+    end
+
+    if preset.keys then
+        local group = (i - 1) % 3
+        local row = math.floor((i - 1) / 3)
+        local x_offsets = { -1.5, 0, 1.5 }
+        local x = x_offsets[group + 1] * (currentSize / 5)
+        local y = currentHeight + math.sin(t * currentSpeed * 2 + i) * 0.5
+        local z = -3 - (row * 1.5)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(x, y, z))
+        return worldPos, CFrame.lookAt(worldPos, hrp.Position + Vector3.new(0, currentHeight, 0))
+    end
+
+    if preset.star then
+        local angle = (2 * math.pi / total) * (i - 1) + t * currentSpeed
+        local points = 5
+        local tri = math.acos(math.cos(angle * points)) / math.pi
+        local starRadius = radius * (0.4 + 0.6 * tri)
+        local x = math.cos(angle) * starRadius
+        local z = math.sin(angle) * starRadius
+        local y = currentHeight + math.sin(angle * points) * (currentSize * 0.1)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(x, y, z))
+        local center = hrp.CFrame:PointToWorldSpace(Vector3.new(0, y, 0))
+        local tangDir = (worldPos - center).Unit
+        if tangDir.Magnitude < 0.01 then tangDir = hrp.CFrame.LookVector end
+        return worldPos, CFrame.lookAt(worldPos, worldPos + tangDir)
+    end
+
+    if preset.torus then
+        local u = (2 * math.pi / total) * (i - 1) + t * currentSpeed
+        local v = t * currentSpeed * 3
+        local R = radius
+        local r = radius * 0.35
+        local x = (R + r * math.cos(v)) * math.cos(u)
+        local y = r * math.sin(v) + currentHeight
+        local z = (R + r * math.cos(v)) * math.sin(u)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(x, y, z))
+        local centerU = hrp.CFrame:PointToWorldSpace(Vector3.new(R * math.cos(u), currentHeight, R * math.sin(u)))
+        local tangDir = (worldPos - centerU).Unit
+        return worldPos, CFrame.lookAt(worldPos, worldPos + tangDir)
+    end
+
+    if preset.circleH then
+        local angle = t * currentSpeed + ((2 * math.pi / total) * (i - 1))
+        local worldPos = hrp.CFrame:PointToWorldSpace(
+            Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius) + Vector3.new(0, currentHeight, 0)
+        )
+        local tiltRoll = rollingTilt(i, total, t, currentSpeed)
+        return worldPos, CFrame.new(worldPos, hrp.Position) * CFrame.Angles(0, 0, tiltRoll)
+    end
+
+    if preset.wavy then
+        local angle = (math.pi * 2 / total) * (i - 1) + (t * currentSpeed)
+        local wave = math.sin(angle * 2) * (currentSize * 0.3)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(math.cos(angle) * radius, currentHeight + wave, math.sin(angle) * radius))
+        return worldPos, CFrame.new(worldPos, hrp.Position)
+    end
+
+    if preset.backInfinity then
+        local angle = (math.pi * 2 / total) * (i - 1) + (t * currentSpeed)
+        local lx = radius * math.sin(angle)
+        local ly = radius * 0.6 * math.sin(angle) * math.cos(angle)
+        local lz = 3 - (math.abs(lx) * 0.3)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(lx, currentHeight + ly, lz))
+        return worldPos, CFrame.new(worldPos, hrp.Position)
+    end
+
+    if preset.knot then
+        local r = currentSize * radiusMultiplier * 0.4
+        local angle = (math.pi * 2 / total) * (i - 1) + (t * currentSpeed)
+        local lx = math.sin(angle) + 2 * math.sin(2 * angle)
+        local ly = math.cos(angle) - 2 * math.cos(2 * angle)
+        local lz = -math.sin(3 * angle)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(lx * r, currentHeight + ly * r, lz * r))
+        return worldPos, CFrame.new(worldPos, hrp.Position) * CFrame.Angles(i * 0.5, i * 0.3, i * 0.7)
+    end
+
+    if preset.line then
+        local lineAngle = t * currentSpeed * 0.25
+        local lineRot = CFrame.Angles(0, lineAngle, 0)
+        local spacing = (radius * 0.5) + (currentRadiusBoost * 0.15)
+        local centerOff = (i - (total / 2) - 0.5) * spacing
+        local bobPhase = t * currentSpeed * 2 + i * 0.55
+        local bobY = math.sin(bobPhase) * (.3 + radius * 0.12)
+        local localPos = Vector3.new(centerOff, currentHeight + bobY, 0)
+        local worldPos = hrp.CFrame:PointToWorldSpace(lineRot * localPos)
+        local lineDir = (hrp.CFrame * lineRot * CFrame.new(1, 0, 0)).Position - (hrp.CFrame * lineRot * CFrame.new(0, 0, 0)).Position
+        local tiltRoll = rollingTilt(i, total, t, currentSpeed)
+        return worldPos, CFrame.lookAt(worldPos, worldPos + lineDir) * CFrame.Angles(jX, 0, tiltRoll)
+    end
+
+    if preset.wings then
+        local sizeScale = math.max(0.5, currentSize / 5)
+        local spacing = BOOM_LONG * sizeScale
+        if i == 1 then
+            local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(0, currentHeight + 0.25, 1.0))
+            local osc = math.sin(t * currentSpeed * 0.6) * math.rad(8)
+            return worldPos, hrp.CFrame * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, osc)
+        end
+        local wingIdx = i - 1
+        local half = math.ceil((total - 1) / 2)
+        local isRight = wingIdx > half
+        local side = isRight and 1 or -1
+        local sideIdx = isRight and (wingIdx - half) or wingIdx
+        local sideTot = isRight and (total - 1 - half) or half
+        local progress = (sideIdx - 1) / math.max(1, sideTot - 1)
+        local flap = math.sin(t * currentSpeed * 1.4 - progress * 0.6)
+        local flapAmt = flap * (0.15 + progress * 0.45)
+        local arcY = math.sin(progress * math.pi)
+        local x = side * sideIdx * spacing
+        local y = currentHeight + 0.25 + arcY * math.max(1.2, currentSize * 0.35) - progress * math.max(0.4, currentSize * 0.12) + flapAmt
+        local z = 0.9 + progress * 0.4 + arcY * 0.2
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(x, y, z))
+        local prevX = side * (sideIdx - 1) * spacing
+        local prevWorld = hrp.CFrame:PointToWorldSpace(Vector3.new(prevX, y - flapAmt, z))
+        local featherDir = (worldPos - prevWorld)
+        if featherDir.Magnitude < 0.01 then featherDir = hrp.CFrame:VectorToWorldSpace(Vector3.new(side, 0, 0)) end
+        local norm = progress * 2 - 1
+        local oscTilt = math.sin(t * currentSpeed * 0.5 + sideIdx * 0.5)
+        local tiltRoll = side * norm * math.rad(25) * math.abs(oscTilt)
+        return worldPos, CFrame.lookAt(worldPos, worldPos + featherDir) * CFrame.Angles(jX, 0, tiltRoll + jZ)
+    end
+
+    if preset.wingsV2 then
+        if i == 1 then
+            local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(0, currentHeight + 0.25, 1.25))
+            return worldPos, hrp.CFrame * CFrame.Angles(0, math.pi, 0)
+        end
+        local wingIndex = i - 1
+        local wingTotal = math.max(1, total - 1)
+        local leftCount = math.ceil(wingTotal / 2)
+        local rightCount = wingTotal - leftCount
+        local isRight = wingIndex > leftCount
+        local side = isRight and 1 or -1
+        local sideIndex = isRight and (wingIndex - leftCount) or wingIndex
+        local sideTotal = math.max(1, isRight and rightCount or leftCount)
+        local progress = (sideIndex - 1) / math.max(1, sideTotal - 1)
+        local curve = math.sin(progress * math.pi)
+        local wingSpan = math.max(6.4, currentSize * 1.65)
+        local lift = math.max(1.6, currentSize * 0.42)
+        local tipDrop = math.max(0.75, currentSize * 0.18)
+        local backOffset = 0.95 + progress * 0.45
+        local flap = math.sin((t * currentSpeed * 1.65) - progress * 0.55)
+        local flapAmount = flap * (0.18 + progress * 0.38)
+        local x = side * (1.65 + progress * wingSpan)
+        local y = currentHeight + 0.25 + (curve * lift) - (progress * tipDrop) + flapAmount
+        local z = backOffset + (curve * 0.28) - (progress * 0.18)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(x, y, z))
+        local norm = progress * 2 - 1
+        local oscTilt = math.sin(t * currentSpeed * 0.5 + sideIndex * 0.5)
+        local tiltRoll = side * norm * math.rad(25) * math.abs(oscTilt)
+        local prevX = side * (1.65 + math.max(0, progress - 0.05) * wingSpan)
+        local prevWorld = hrp.CFrame:PointToWorldSpace(Vector3.new(prevX, y, z))
+        local featherDir = (worldPos - prevWorld)
+        if featherDir.Magnitude < 0.01 then featherDir = hrp.CFrame:VectorToWorldSpace(Vector3.new(side, 0, 0)) end
+        return worldPos, CFrame.lookAt(worldPos, worldPos + featherDir) * CFrame.Angles(jX, 0, tiltRoll + jZ)
+    end
+
+    if preset.wave then
+        local angle = (2 * math.pi / total) * (i - 1)
+        local waveY = math.sin(angle - t * currentSpeed * 2) * (radius * 0.55)
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(math.cos(angle) * radius, currentHeight + waveY, math.sin(angle) * radius))
+        local tangAngle = angle + math.pi * 0.5
+        local tangent = hrp.CFrame:VectorToWorldSpace(Vector3.new(math.cos(tangAngle), 0, math.sin(tangAngle)))
+        local tiltRoll = rollingTilt(i, total, t, currentSpeed)
+        return worldPos, CFrame.lookAt(worldPos, worldPos + tangent) * CFrame.Angles(jX * 2, 0, tiltRoll)
+    end
+
+    if preset.wobble then
+        local wobbleAmt = math.rad(22)
+        local wobbleSpeed = currentSpeed * 0.4
+        local tiltXw = math.sin(t * wobbleSpeed) * wobbleAmt
+        local tiltZw = math.sin(t * wobbleSpeed * 0.73 + 1.1) * wobbleAmt
+        local baseAngle = (2 * math.pi / total) * (i - 1) + t * currentSpeed
+        local tiltCF = CFrame.Angles(tiltXw, 0, tiltZw)
+        local localPos = tiltCF * Vector3.new(math.cos(baseAngle) * radius, currentHeight, math.sin(baseAngle) * radius)
+        local worldPos = hrp.CFrame:PointToWorldSpace(localPos)
+        local selfSpin = t * currentSpeed * 0.3 + i * 0.44
+        local tiltRoll = rollingTilt(i, total, t, currentSpeed)
+        return worldPos, CFrame.new(worldPos, hrp.Position) * CFrame.Angles(jX, selfSpin, tiltRoll)
+    end
+
+    if preset.infini then
+        local u = (2 * math.pi / total) * (i - 1) + t * currentSpeed
+        local denom = 1 + math.sin(u)^2
+        local lx = (radius * 1.6) * math.cos(u) / denom
+        local lz = (radius * 2.0) * math.sin(u) * math.cos(u) / denom
+        local belly = radius * 0.55 * (1 - math.abs(math.sin(u)))
+        lx = lx + math.sign(lx + 0.0001) * belly
+        local tipness = 1 - math.abs(math.sin(u))
+        local flapY = math.sin(t * currentSpeed * 2 + math.sign(lx + 0.0001) * 0.5) * tipness * radius * 0.45
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(lx, currentHeight + flapY, lz))
+        local du = 0.05
+        local u2 = u + du
+        local d2 = 1 + math.sin(u2)^2
+        local lx2 = (radius * 2.2) * math.cos(u2) / d2
+        local lz2 = (radius * 1.0) * math.sin(u2) * math.cos(u2) / d2
+        local belly2 = radius * 0.55 * (1 - math.abs(math.sin(u2)))
+        lx2 = lx2 + math.sign(lx2 + 0.0001) * belly2
+        local tipness2 = 1 - math.abs(math.sin(u2))
+        local flapY2 = math.sin(t * currentSpeed * 2 + math.sign(lx2 + 0.0001) * 0.5) * tipness2 * radius * 0.45
+        local nextWorld = hrp.CFrame:PointToWorldSpace(Vector3.new(lx2, currentHeight + flapY2, lz2))
+        local tangDir = (nextWorld - worldPos)
+        if tangDir.Magnitude < 0.01 then tangDir = hrp.CFrame.RightVector end
+        local tiltRoll = rollingTilt(i, total, t, currentSpeed)
+        return worldPos, CFrame.lookAt(worldPos, worldPos + tangDir) * CFrame.Angles(jX, 0, tiltRoll + jZ)
+    end
+
+    if preset.spiral then
+        local toolsPerTurn = 12
+        local risePerTool = math.max(0.6, currentSize * 0.08)
+        local totalHeight = risePerTool * (total - 1)
+        local baseY = currentHeight - totalHeight / 2
+        local angle = (2 * math.pi / toolsPerTurn) * (i - 1) + t * currentSpeed
+        local x = math.cos(angle) * radius
+        local z = math.sin(angle) * radius
+        local y = baseY + (i - 1) * risePerTool
+        local worldPos = hrp.CFrame:PointToWorldSpace(Vector3.new(x, y, z))
+        local tangAngle = angle + math.pi * 0.5
+        local tx = math.cos(tangAngle) * radius
+        local tz = math.sin(tangAngle) * radius
+        local ty = risePerTool * 0.5
+        local tangLocal = Vector3.new(tx, ty, tz).Unit
+        local tangWorld = hrp.CFrame:VectorToWorldSpace(tangLocal)
+        local tiltRoll = rollingTilt(i, total, t, currentSpeed, math.pi)
+        local helixPitch = math.atan2(risePerTool, 2 * math.pi * radius / total)
+        return worldPos, CFrame.lookAt(worldPos, worldPos + tangWorld) * CFrame.Angles(helixPitch, 0, tiltRoll + jZ)
+    end
+
+    local angle = t * currentSpeed + i * 0.5
+    local worldPos = hrp.Position + Vector3.new(math.cos(angle) * radius, currentHeight + i * 0.25, math.sin(angle) * radius)
+    return worldPos, CFrame.new(worldPos, hrp.Position)
+end
+
+local function setupMovers(handle, targetPart)
+    local att = Instance.new("Attachment", handle)
+    att.Name = "OrbitAtt"
+    local targetAtt = Instance.new("Attachment", targetPart)
+    targetAtt.Name = "TargetAtt"
+
+    local alignPos = Instance.new("AlignPosition", handle)
+    alignPos.Mode = Enum.PositionAlignmentMode.TwoAttachment
+    alignPos.Attachment0 = att
+    alignPos.Attachment1 = targetAtt
+    alignPos.MaxForce = math.huge
+    alignPos.Responsiveness = 200
+    alignPos.ApplyAtCenterOfMass = true
+
+    local alignRot = Instance.new("AlignOrientation", handle)
+    alignRot.Mode = Enum.OrientationAlignmentMode.TwoAttachment
+    alignRot.Attachment0 = att
+    alignRot.Attachment1 = targetAtt
+    alignRot.MaxTorque = math.huge
+    alignRot.Responsiveness = 200
+
+    return alignPos, alignRot, att, targetAtt
+end
+
+local function trackTool(tool)
+    if not tool or not tool:IsA("Tool") then return end
+    if tracked[tool] then return end
+    local handle = tool:FindFirstChild("Handle")
+    if not handle then return end
+    local sound = tool:FindFirstChildWhichIsA("Sound", true)
+    idxCounter = idxCounter + 1
+    safePcall(function()
+        handle.Massless = true
+        handle.CanCollide = false
+        handle.Anchored = false
+        handle.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+        handle.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+    end)
+
+    local targetPart = Instance.new("Part")
+    targetPart.Name = "PhantomAnchor_" .. idxCounter
+    targetPart.Size = Vector3.new(2, 2, 2)
+    targetPart.Transparency = 1
+    targetPart.Anchored = true
+    targetPart.Color = Color3.fromRGB(128, 19, 54)
+    targetPart.CanCollide = false
+    targetPart.CanQuery = false
+    targetPart.CanTouch = false
+    targetPart.Parent = workspace
+
+    local ap, ao, att, targetAtt = setupMovers(handle, targetPart)
+    tracked[tool] = {
+        handle = handle, sound = sound,
+        alignPos = ap, alignRot = ao, att = att, targetAtt = targetAtt,
+        targetPart = targetPart, index = idxCounter,
+    }
+end
+
+local function untrackAndDestroy(tool)
+    local data = tracked[tool]
+    if not data then return end
+    safePcall(function()
+        if data.alignPos then data.alignPos:Destroy() end
+        if data.alignRot then data.alignRot:Destroy() end
+        if data.att then data.att:Destroy() end
+        if data.targetAtt then data.targetAtt:Destroy() end
+        if data.targetPart then data.targetPart:Destroy() end
+        if data.handle then
+            data.handle.Massless = false
+            data.handle.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+        end
+    end)
+    tracked[tool] = nil
+end
+
+local function setToolAnim(id)
+    local ch = player.Character
+    if not ch then return end
+    local animScript = ch:FindFirstChild("Animate")
+    if animScript then
+        local toolNone = animScript:FindFirstChild("toolnone")
+        if toolNone then
+            local anim = toolNone:FindFirstChild("ToolNoneAnim")
+            if anim then anim.AnimationId = id end
+        end
+    end
+end
+
+local function stopVisualizer()
+    orbiting = false
+    idxCounter = 0
+    local ch = player.Character
+    if ch and ch:FindFirstChild("Humanoid") then
+        ch.Humanoid.WalkSpeed = 16
+        ch.Humanoid.JumpPower = 50
+        workspace.CurrentCamera.CameraSubject = ch.Humanoid
+    end
+    local toRemove = {}
+    for tool, _ in pairs(tracked) do table.insert(toRemove, tool) end
+    for _, tool in ipairs(toRemove) do untrackAndDestroy(tool) end
+    tracked = {}
+    if ch and player.Backpack then
+        for _, jjj in pairs(ch:GetChildren()) do
+            if jjj:IsA("Tool") then jjj.Parent = player.Backpack end
+        end
+    end
+end
+
+local function getMaxLoudness()
+    local maxLoudness = 0
+    if targetPlayer ~= player and targetPlayer and targetPlayer.Parent and targetPlayer.Character then
+        for _, obj in ipairs(targetPlayer.Character:GetDescendants()) do
+            if obj:IsA("Sound") and obj.IsPlaying and obj.PlaybackLoudness > maxLoudness then
+                maxLoudness = obj.PlaybackLoudness
+            end
+        end
+        return maxLoudness
+    end
+    for tool, data in pairs(tracked) do
+        if not data.sound or not data.sound.Parent then
+            data.sound = tool:FindFirstChildWhichIsA("Sound", true)
+        end
+        if data.sound and data.sound.IsPlaying then
+            if data.sound.PlaybackLoudness > maxLoudness then
+                maxLoudness = data.sound.PlaybackLoudness
+            end
+        end
+    end
+    return maxLoudness
+end
+
+-- ===== ORBITER START — faithful port =====
+local function startOrbiter()
+    local ch = player.Character or player.CharacterAdded:Wait()
+    character = ch
+
+    stopVisualizer()
+    orbiting = true
+    orbitStartTime = tick()
+    idxCounter = 0
+
+    setToolAnim("rbxassetid://69")
+
+    -- step 1: move character tools to backpack
+    for _, jjj in ipairs(ch:GetChildren()) do
+        if jjj:IsA("Tool") then jjj.Parent = player.Backpack end
+    end
+
+    if ch:FindFirstChild("Humanoid") then
+        workspace.CurrentCamera.CameraSubject = ch.Humanoid
+    end
+
+    -- step 2: equip all from backpack
+    if player.Backpack then
+        for _, tool in ipairs(player.Backpack:GetChildren()) do
+            if tool:IsA("Tool") then tool.Parent = ch end
+        end
+    end
+
+    -- step 3: unequip back
+    for _, jjj in ipairs(ch:GetChildren()) do
+        if jjj:IsA("Tool") then jjj.Parent = player.Backpack end
+    end
+
+    -- step 4: dance per tool then track
+    local backpack = player:WaitForChild("Backpack", 5)
+    if not backpack then return end
+
+    local found = 0
+    for _, tool in ipairs(backpack:GetChildren()) do
+        if tool:IsA("Tool") and tool:FindFirstChild("Handle") then
+            tool.Parent = ch
+            tool.Parent = player.Backpack
+            tool.Parent = ch
+            tool.Parent = player.Backpack
+            local hum = ch:FindFirstChild("Humanoid")
+            if hum then
+                tool.Parent = hum
+            end
+            tool.Parent = ch
+            RunService.Heartbeat:Wait()
+            trackTool(tool)
+            found = found + 1
+        end
+    end
+
+    print("[PhantomWare] Orbiter started — " .. found .. " tools tracked")
+end
+
+RunService.Heartbeat:Connect(function(dt)
+    if not orbiting or not player.Character then return end
+
+    local lostTool = false
+    for tool, _ in pairs(tracked) do
+        if not tool.Parent or tool.Parent ~= player.Character then
+            lostTool = true; break
+        end
+    end
+    if lostTool then stopVisualizer(); return end
+
+    local tChar = (targetPlayer and targetPlayer.Parent) and targetPlayer.Character or player.Character
+    local hrp = tChar and tChar:FindFirstChild("HumanoidRootPart")
+    if not hrp or (tChar:FindFirstChild("Humanoid") and tChar.Humanoid.Health <= 0) then return end
+
+    local t = tick() - orbitStartTime
+
+    if audioVisualizerEnabled then
+        local loudness = getMaxLoudness()
+        local activeMaxBoost = maxRadiusBoost * visualizerSensitivity
+        currentRadiusBoost = currentRadiusBoost +
+            ((loudness > loudnessThreshold and math.min((loudness - loudnessThreshold) / 450, 1) * activeMaxBoost or 0)
+            - currentRadiusBoost) * smoothingFactor
+    else
+        currentRadiusBoost = 0
+    end
+
+    for tool, data in pairs(tracked) do
+        local handle = data.handle
+        if handle and handle.Parent then
+            local worldPos, rot = computeTargetCF(data.index, t, hrp)
+            data.targetPart.Position = worldPos
+            data.targetPart.CFrame = rot
+        end
+    end
+end)
+
+player.CharacterAdded:Connect(function(char)
+    character = char
+    targetPlayer = player
+    stopVisualizer()
+end)
+
+local presetOptions = {}
+for k in pairs(orbitPresets) do table.insert(presetOptions, k) end
+table.sort(presetOptions)
+
+local orbiterBox = MainTab:AddLeftGroupbox("Orbiter", "4483345998")
+
+orbiterBox:AddDropdown("OrbiterPreset", {
+    Text = "Preset",
+    Values = presetOptions,
+    Default = "Circle",
+    Multi = false,
+    Callback = function(value)
+        if not value then return end
+        activePresetName = value
+        activePreset = orbitPresets[value]
+    end,
+})
+
+orbiterBox:AddInput("OrbiterText", {
+    Text = "Visualizer Text",
+    Placeholder = "Type word + Enter...",
+    Default = "HI",
+    Finished = true,
+    Callback = function(text)
+        if text == "" then visText = "HI" else visText = text:upper() end
+    end,
+})
+
+orbiterBox:AddSlider("OrbiterSpeed", {
+    Text = "Speed",
+    Default = 2,
+    Min = 1,
+    Max = 40,
+    Rounding = 0,
+    Callback = function(v) currentSpeed = v * 0.4 end,
+})
+
+orbiterBox:AddSlider("OrbiterSize", {
+    Text = "Size",
+    Default = 5,
+    Min = 1,
+    Max = 50,
+    Rounding = 0,
+    Callback = function(v) currentSize = v end,
+})
+
+orbiterBox:AddSlider("OrbiterHeight", {
+    Text = "Height",
+    Default = 0,
+    Min = -25,
+    Max = 30,
+    Rounding = 0,
+    Callback = function(v) currentHeight = v end,
+})
+
+orbiterBox:AddSlider("OrbiterSensitivity", {
+    Text = "Sensitivity",
+    Default = 40,
+    Min = 0,
+    Max = 100,
+    Rounding = 0,
+    Callback = function(v) visualizerSensitivity = v / 100 end,
+})
+
+orbiterBox:AddToggle("OrbiterAudioReact", {
+    Text = "Audio Visualize",
+    Default = true,
+    Callback = function(v) audioVisualizerEnabled = v end,
+})
+
+orbiterBox:AddInput("OrbiterTarget", {
+    Text = "Target Player",
+    Placeholder = "Username...",
+    Default = "",
+    Finished = false,
+    Callback = function(text)
+        if text == "" then targetPlayer = player; return end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if string.sub(string.lower(p.Name), 1, #text) == string.lower(text)
+            or string.sub(string.lower(p.DisplayName), 1, #text) == string.lower(text) then
+                targetPlayer = p; return
+            end
+        end
+        if not targetPlayer then targetPlayer = player end
+    end,
+})
+
+orbiterBox:AddButton({ Text = "Start Orbiter", Func = startOrbiter })
+orbiterBox:AddButton({ Text = "Stop Orbiter", Func = stopVisualizer })
+
+pcall(function() SaveManager:LoadAutoloadConfig() end)
+
+print("[PhantomWare] Phantom ware reborn v1 (beta) LOADED!")
