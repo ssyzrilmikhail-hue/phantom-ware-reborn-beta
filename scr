@@ -1,4 +1,4 @@
--- Phantom ware reborn v1 (beta) — Obsidian + Orbiter + Information + AgarWare tabs/controls
+-- phantom ware reborn by phanz
 
 local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
 
@@ -42,7 +42,7 @@ local Window = Library:CreateWindow({
     AutoShow = true,
 })
 
--- ── Tabs ───────────────────────────────────────────────────────
+-- Tabs
 local MainTab      = Window:AddTab("Main", "4483345998")
 local TCO          = Window:AddTab("TCO", "4483345998")
 local VisualTab    = Window:AddTab("Visual", "4483345998")
@@ -54,20 +54,34 @@ local SettingsTab  = Window:AddTab("Settings", "4483345998")
 local MiscTab      = Window:AddTab("Misc", "4483345998")
 local TrollTab     = Window:AddTab("Troll", "4483345998")
 local MenuTab      = Window:AddTab("MENU", "4483345998")
+local EmotesTab    = Window:AddTab("Emotes", "4483345998")
+
+-- Auto-rejoin: requeue this script on every teleport / rejoin
+do
+    local raw = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/ssyzrilmikhail-hue/phantom-ware-reborn-beta/main/scr"))()'
+    local qot = queue_on_teleport
+        or (syn and syn.queue_on_teleport)
+        or (fluxus and fluxus.queue_on_teleport)
+        or (getgenv and getgenv().queue_on_teleport)
+    if typeof(qot) == "function" then
+        pcall(qot, raw)
+        print("[PhantomWare] Auto-rejoin armed.")
+    end
+end
 
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TeleportService  = game:GetService("TeleportService")
 local VirtualUser      = game:GetService("VirtualUser")
+local Stats            = game:GetService("Stats")
+local Lighting         = game:GetService("Lighting")
 local player           = Players.LocalPlayer
 local character        = player.Character or player.CharacterAdded:Wait()
 
 pcall(function() workspace.StreamingEnabled = false end)
 
--- ═══════════════════════════════════════════════════════════════
--- ORBITER STATE (unchanged)
--- ═══════════════════════════════════════════════════════════════
+-- ORBITER STATE
 local orbiting = false
 local orbitStartTime = tick()
 local tracked = {}
@@ -108,9 +122,7 @@ local orbitPresets = {
 local activePresetName = "Circle"
 local activePreset = orbitPresets[activePresetName]
 
--- ═══════════════════════════════════════════════════════════════
 -- AGARWARE STATE
--- ═══════════════════════════════════════════════════════════════
 local aw = {
     walkSpeedEnabled = false, walkSpeedValue = 16,
     jumpPowerEnabled = false, jumpPowerValue = 50,
@@ -126,6 +138,9 @@ local aw = {
     antiVoidEnabled = false,
     antiKBEnabled = false,
     antiKickEnabled = false,
+    antiTeleportEnabled = false,
+    antiAnchorEnabled = false,
+    antiFreezeEnabled = false,
     noclipEnabled = false,
     freezeAnimEnabled = false,
     godModeEnabled = false,
@@ -133,9 +148,20 @@ local aw = {
     espMaxDist = 1000,
     espDistanceEnabled = false,
     espOutlineEnabled = false,
+    espTracerEnabled = false,
     selectedTarget = nil,
+    fullbrightEnabled = false,
+    fullbrightValue = 2,
+    noFogEnabled = false,
+    crosshairEnabled = false,
+    sprintEnabled = false, sprintValue = 32,
+    autoClickEnabled = false, autoClickDelay = 0.1,
+    lastPos = nil,
+    waypoints = {},
+    autoLoad7yd7 = false,
 }
 
+-- HELPERS
 local function countTracked()
     local n = 0
     for _ in pairs(tracked) do n = n + 1 end
@@ -183,6 +209,7 @@ local function rollingTilt(i, total, t, speed, phaseShift)
     return dir * math.rad(25) * math.abs(osc)
 end
 
+-- ORBITER: PRESET MATH
 local function computeTargetCF(index, t, hrp)
     local preset = activePreset
     local total = math.max(1, countTracked())
@@ -689,20 +716,18 @@ player.CharacterAdded:Connect(function(char)
     stopVisualizer()
 end)
 
--- ═══════════════════════════════════════════════════════════════
--- AGARWARE IMPLEMENTATIONS
--- ═══════════════════════════════════════════════════════════════
-
--- WalkSpeed / JumpPower / GodMode / ShiftLock loops
+-- CORE FEATURE LOOPS
 RunService.Heartbeat:Connect(function()
     local hum = getHumanoid()
     if not hum then return end
     if aw.walkSpeedEnabled then hum.WalkSpeed = aw.walkSpeedValue end
     if aw.jumpPowerEnabled then hum.JumpPower = aw.jumpPowerValue; hum.UseJumpPower = true end
     if aw.godModeEnabled then hum.MaxHealth = math.huge; hum.Health = math.huge end
+    if aw.sprintEnabled and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+        hum.WalkSpeed = aw.sprintValue
+    end
 end)
 
--- Fly
 local flyBV, flyBG
 local function stopFly()
     if flyBV then flyBV:Destroy(); flyBV = nil end
@@ -742,7 +767,6 @@ UserInputService.InputEnded:Connect(function()
     end
 end)
 
--- Infinite Jump
 UserInputService.JumpRequest:Connect(function()
     if aw.infJumpEnabled then
         local hum = getHumanoid()
@@ -750,7 +774,6 @@ UserInputService.JumpRequest:Connect(function()
     end
 end)
 
--- Anti AFK
 task.spawn(function()
     while true do
         task.wait(10)
@@ -763,7 +786,6 @@ task.spawn(function()
     end
 end)
 
--- Anti Void / Anti Fling / Anti KB
 RunService.Heartbeat:Connect(function()
     local hrp = getHRP()
     if not hrp then return end
@@ -776,9 +798,15 @@ RunService.Heartbeat:Connect(function()
             hrp.AssemblyLinearVelocity = v.Unit * 100
         end
     end
+    if aw.antiTeleportEnabled and aw.lastPos then
+        local diff = (hrp.Position - aw.lastPos).Magnitude
+        if diff > 50 and diff < 5000 then
+            hrp.CFrame = CFrame.new(aw.lastPos)
+        end
+    end
+    aw.lastPos = hrp.Position
 end)
 
--- Anti Ragdoll
 RunService.Heartbeat:Connect(function()
     if not aw.antiRagdollEnabled then return end
     local hum = getHumanoid()
@@ -790,7 +818,27 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- Anti Kick (client-side namecall hook)
+RunService.Heartbeat:Connect(function()
+    if not aw.antiAnchorEnabled then return end
+    local ch = player.Character
+    if not ch then return end
+    for _, part in ipairs(ch:GetDescendants()) do
+        if part:IsA("BasePart") and part.Anchored then
+            pcall(function() part.Anchored = false end)
+        end
+    end
+end)
+
+RunService.Heartbeat:Connect(function()
+    if not aw.antiFreezeEnabled then return end
+    local hrp = getHRP()
+    if hrp and hrp.AssemblyLinearVelocity.Magnitude < 1 then
+        pcall(function()
+            hrp.AssemblyLinearVelocity = Vector3.new(0.1, 0, 0)
+        end)
+    end
+end)
+
 pcall(function()
     local mt = getrawmetatable(game)
     if not mt then return end
@@ -807,7 +855,6 @@ pcall(function()
     setreadonly(mt, true)
 end)
 
--- Noclip
 RunService.Stepped:Connect(function()
     if not aw.noclipEnabled then return end
     local ch = player.Character
@@ -817,14 +864,12 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- Freeze Animation
 RunService.Heartbeat:Connect(function()
     if not aw.freezeAnimEnabled then return end
     local hum = getHumanoid()
     if hum then hum:ChangeState(Enum.HumanoidStateType.Physics) end
 end)
 
--- ShiftLock (mobile)
 RunService.Heartbeat:Connect(function()
     if aw.shiftLockEnabled then
         if player.CameraMode ~= Enum.CameraMode.LockFirstPerson then
@@ -837,14 +882,10 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- Gravity
 RunService.Heartbeat:Connect(function()
-    if aw.gravityEnabled then
-        workspace.Gravity = aw.gravityValue
-    end
+    if aw.gravityEnabled then workspace.Gravity = aw.gravityValue end
 end)
 
--- Respawn at Death
 RunService.Heartbeat:Connect(function()
     if not aw.respawnAtDeathEnabled then return end
     local hum = getHumanoid()
@@ -853,7 +894,6 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- Boost FPS
 local function applyFPSBoost()
     pcall(function()
         if aw.boostFPSEnabled then
@@ -864,7 +904,62 @@ local function applyFPSBoost()
     end)
 end
 
--- TP helpers
+local function applyFullbright()
+    pcall(function()
+        if aw.fullbrightEnabled then
+            Lighting.Brightness = aw.fullbrightValue
+            Lighting.Ambient = Color3.fromRGB(255, 255, 255)
+            Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+        else
+            Lighting.Brightness = 1
+            Lighting.Ambient = Color3.fromRGB(70, 70, 70)
+            Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+        end
+    end)
+end
+
+local function applyNoFog()
+    pcall(function()
+        if aw.noFogEnabled then
+            Lighting.FogEnd = 1e6
+            Lighting.FogStart = 1e6
+        end
+    end)
+end
+
+local crosshairGui
+local function applyCrosshair()
+    if aw.crosshairEnabled then
+        if not crosshairGui then
+            crosshairGui = Instance.new("ScreenGui")
+            crosshairGui.Name = "PhantomCrosshair"
+            crosshairGui.ResetOnSpawn = false
+            crosshairGui.Parent = player:WaitForChild("PlayerGui")
+            local dot = Instance.new("Frame")
+            dot.Size = UDim2.new(0, 6, 0, 6)
+            dot.Position = UDim2.new(0.5, -3, 0.5, -3)
+            dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            dot.BorderSizePixel = 0
+            dot.Parent = crosshairGui
+        end
+    elseif crosshairGui then
+        crosshairGui:Destroy()
+        crosshairGui = nil
+    end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(aw.autoClickDelay)
+        if aw.autoClickEnabled then
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton1(Vector2.new(0.5, 0.5))
+            end)
+        end
+    end
+end)
+
 local function tpToSpawn()
     local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
     local hrp = getHRP()
@@ -883,6 +978,11 @@ local function tpToPlayer(target)
     end
 end
 
+local function tpToCoords(x, y, z)
+    local hrp = getHRP()
+    if hrp then hrp.CFrame = CFrame.new(x, y, z) end
+end
+
 local function rejoinServer()
     pcall(function()
         TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
@@ -894,8 +994,8 @@ local function resetChar()
     if hum then hum.Health = 0 end
 end
 
--- ESP
 local espHighlights = {}
+local espTracers = {}
 
 local function refreshESP()
     for plr, h in pairs(espHighlights) do
@@ -964,6 +1064,25 @@ local function refreshESP()
                 local old = hrp:FindFirstChild("AW_ESP_Dist")
                 if old then old:Destroy() end
             end
+
+            if aw.espTracerEnabled and hrp then
+                if not espTracers[plr] or not espTracers[plr].Parent then
+                    local ok, line = pcall(function() return Instance.new("LineHandleAdornment") end)
+                    if ok and line then
+                        line.Adornee = hrp
+                        line.Length = 0
+                        line.Thickness = 2
+                        line.Color3 = Color3.fromRGB(255, 0, 0)
+                        line.AlwaysOnTop = true
+                        line.ZIndex = 5
+                        line.Parent = hrp
+                        espTracers[plr] = line
+                    end
+                end
+            elseif espTracers[plr] then
+                if espTracers[plr].Parent then espTracers[plr]:Destroy() end
+                espTracers[plr] = nil
+            end
         end
     end
 end
@@ -971,14 +1090,14 @@ end
 task.spawn(function()
     while true do
         task.wait(0.5)
-        if aw.espNameEnabled or aw.espDistanceEnabled or aw.espOutlineEnabled then
+        if aw.espNameEnabled or aw.espDistanceEnabled or aw.espOutlineEnabled or aw.espTracerEnabled then
             refreshESP()
         end
     end
 end)
 
 RunService.Heartbeat:Connect(function()
-    if not aw.espDistanceEnabled then return end
+    if not (aw.espDistanceEnabled or aw.espNameEnabled or aw.espOutlineEnabled or aw.espTracerEnabled) then return end
     local myHRP = getHRP()
     if not myHRP then return end
     for _, plr in ipairs(Players:GetPlayers()) do
@@ -1000,9 +1119,7 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- ═══════════════════════════════════════════════════════════════
--- UI — Main tab: Orbiter + Movement + Character
--- ═══════════════════════════════════════════════════════════════
+-- UI — Main
 local presetOptions = {}
 for k in pairs(orbitPresets) do table.insert(presetOptions, k) end
 table.sort(presetOptions)
@@ -1060,7 +1177,6 @@ orbiterBox:AddInput("OrbiterTarget", {
 orbiterBox:AddButton({ Text = "Start Orbiter", Func = startOrbiter })
 orbiterBox:AddButton({ Text = "Stop Orbiter", Func = stopVisualizer })
 
--- Movement group (from AgarWare MainPage)
 local movementBox = MainTab:AddLeftGroupbox("Movement", "4483345998")
 movementBox:AddToggle("AW_WalkSpeed", {
     Text = "Walk Speed", Default = false,
@@ -1097,8 +1213,15 @@ movementBox:AddToggle("AW_ShiftLock", {
     Text = "Mobile Shiftlock", Default = false,
     Callback = function(v) aw.shiftLockEnabled = v end,
 })
+movementBox:AddToggle("AW_Sprint", {
+    Text = "Sprint (Hold Shift)", Default = false,
+    Callback = function(v) aw.sprintEnabled = v end,
+})
+movementBox:AddInput("AW_SprintVal", {
+    Text = "Sprint Speed", Default = "32", Numeric = true, Finished = true,
+    Callback = function(v) aw.sprintValue = tonumber(v) or 32 end,
+})
 
--- Character group (from AgarWare MainPage)
 local characterBox = MainTab:AddRightGroupbox("Character", "4483345998")
 characterBox:AddToggle("AW_Noclip", {
     Text = "Noclip", Default = false,
@@ -1131,9 +1254,155 @@ characterBox:AddButton({
 })
 characterBox:AddButton({ Text = "Reset Character", Func = resetChar })
 
--- ═══════════════════════════════════════════════════════════════
--- UI — Antis tab: Anti group
--- ═══════════════════════════════════════════════════════════════
+-- UI — TCO
+local tcoTPBox = TCO:AddLeftGroupbox("Teleport", "4483345998")
+local coordX, coordY, coordZ = 0, 0, 0
+tcoTPBox:AddInput("TCO_X", {
+    Text = "X Coordinate", Default = "0", Numeric = true, Finished = true,
+    Callback = function(v) coordX = tonumber(v) or 0 end,
+})
+tcoTPBox:AddInput("TCO_Y", {
+    Text = "Y Coordinate", Default = "0", Numeric = true, Finished = true,
+    Callback = function(v) coordY = tonumber(v) or 0 end,
+})
+tcoTPBox:AddInput("TCO_Z", {
+    Text = "Z Coordinate", Default = "0", Numeric = true, Finished = true,
+    Callback = function(v) coordZ = tonumber(v) or 0 end,
+})
+tcoTPBox:AddButton({
+    Text = "Teleport To Coordinates",
+    Func = function() tpToCoords(coordX, coordY, coordZ) end,
+})
+tcoTPBox:AddButton({
+    Text = "Capture Current Position",
+    Func = function()
+        local hrp = getHRP()
+        if hrp then
+            coordX = math.floor(hrp.Position.X * 10) / 10
+            coordY = math.floor(hrp.Position.Y * 10) / 10
+            coordZ = math.floor(hrp.Position.Z * 10) / 10
+            print(string.format("[PhantomWare] Captured: %.1f, %.1f, %.1f", coordX, coordY, coordZ))
+        end
+    end,
+})
+tcoTPBox:AddButton({
+    Text = "Print Current Position",
+    Func = function()
+        local hrp = getHRP()
+        if hrp then
+            print(string.format("[PhantomWare] Position: %.1f, %.1f, %.1f",
+                hrp.Position.X, hrp.Position.Y, hrp.Position.Z))
+        end
+    end,
+})
+
+local tcoPlayerBox = TCO:AddRightGroupbox("Player Teleport", "4483345998")
+local tcoTarget
+tcoPlayerBox:AddDropdown("TCO_Target", {
+    Text = "Player", Values = playerNames, Multi = false,
+    Callback = function(v) tcoTarget = Players:FindFirstChild(v) end,
+})
+tcoPlayerBox:AddButton({
+    Text = "Teleport To Player",
+    Func = function() if tcoTarget then tpToPlayer(tcoTarget) end end,
+})
+
+local tcoWaypointBox = TCO:AddRightGroupbox("Waypoints", "4483345998")
+local waypointNames = {}
+tcoWaypointBox:AddInput("TCO_WPName", {
+    Text = "Waypoint Name", Default = "", Finished = true,
+    Callback = function(v) tcoWaypointBox._lastName = v end,
+})
+tcoWaypointBox:AddButton({
+    Text = "Save Waypoint",
+    Func = function()
+        local hrp = getHRP()
+        if hrp and tcoWaypointBox._lastName and tcoWaypointBox._lastName ~= "" then
+            aw.waypoints[tcoWaypointBox._lastName] = hrp.CFrame
+            table.insert(waypointNames, tcoWaypointBox._lastName)
+            print("[PhantomWare] Saved waypoint:", tcoWaypointBox._lastName)
+        end
+    end,
+})
+tcoWaypointBox:AddDropdown("TCO_WPSelect", {
+    Text = "Waypoint", Values = waypointNames, Multi = false,
+    Callback = function(v) tcoWaypointBox._selectedWP = v end,
+})
+tcoWaypointBox:AddButton({
+    Text = "Teleport To Waypoint",
+    Func = function()
+        local wp = tcoWaypointBox._selectedWP
+        if wp and aw.waypoints[wp] then
+            local hrp = getHRP()
+            if hrp then hrp.CFrame = aw.waypoints[wp] end
+        end
+    end,
+})
+tcoWaypointBox:AddButton({
+    Text = "Delete Selected Waypoint",
+    Func = function()
+        local wp = tcoWaypointBox._selectedWP
+        if wp and aw.waypoints[wp] then
+            aw.waypoints[wp] = nil
+            print("[PhantomWare] Deleted waypoint:", wp)
+        end
+    end,
+})
+
+-- UI — Visual
+local espBox = VisualTab:AddLeftGroupbox("ESP", "4483345998")
+espBox:AddToggle("AW_ESPName", {
+    Text = "Name ESP", Default = false,
+    Callback = function(v) aw.espNameEnabled = v end,
+})
+espBox:AddInput("AW_ESPMaxDist", {
+    Text = "Max Distance", Default = "1000", Numeric = true, Finished = true,
+    Callback = function(v) aw.espMaxDist = tonumber(v) or 1000 end,
+})
+espBox:AddToggle("AW_ESPDistance", {
+    Text = "Distance Label", Default = false,
+    Callback = function(v) aw.espDistanceEnabled = v end,
+})
+espBox:AddToggle("AW_ESPOutline", {
+    Text = "Player Outline", Default = false,
+    Callback = function(v) aw.espOutlineEnabled = v end,
+})
+espBox:AddToggle("AW_ESPTracer", {
+    Text = "Player Tracers", Default = false,
+    Callback = function(v) aw.espTracerEnabled = v end,
+})
+
+local envBox = VisualTab:AddRightGroupbox("Environment", "4483345998")
+envBox:AddToggle("AW_Fullbright", {
+    Text = "Fullbright", Default = false,
+    Callback = function(v)
+        aw.fullbrightEnabled = v
+        applyFullbright()
+    end,
+})
+envBox:AddInput("AW_FullbrightVal", {
+    Text = "Brightness Value", Default = "2", Numeric = true, Finished = true,
+    Callback = function(v)
+        aw.fullbrightValue = tonumber(v) or 2
+        applyFullbright()
+    end,
+})
+envBox:AddToggle("AW_NoFog", {
+    Text = "No Fog", Default = false,
+    Callback = function(v)
+        aw.noFogEnabled = v
+        applyNoFog()
+    end,
+})
+envBox:AddToggle("AW_Crosshair", {
+    Text = "Crosshair", Default = false,
+    Callback = function(v)
+        aw.crosshairEnabled = v
+        applyCrosshair()
+    end,
+})
+
+-- UI — Antis
 local antiBox = AntisTab:AddLeftGroupbox("Anti", "4483345998")
 antiBox:AddToggle("AW_AntiFling", {
     Text = "Anti Fling", Default = false,
@@ -1160,30 +1429,21 @@ antiBox:AddToggle("AW_AntiKick", {
     Callback = function(v) aw.antiKickEnabled = v end,
 })
 
--- ═══════════════════════════════════════════════════════════════
--- UI — Visual tab: ESP group
--- ═══════════════════════════════════════════════════════════════
-local espBox = VisualTab:AddLeftGroupbox("ESP", "4483345998")
-espBox:AddToggle("AW_ESPName", {
-    Text = "Name ESP", Default = false,
-    Callback = function(v) aw.espNameEnabled = v end,
+local antiExtraBox = AntisTab:AddRightGroupbox("Anti (Extra)", "4483345998")
+antiExtraBox:AddToggle("AW_AntiTeleport", {
+    Text = "Anti Teleport", Default = false,
+    Callback = function(v) aw.antiTeleportEnabled = v end,
 })
-espBox:AddInput("AW_ESPMaxDist", {
-    Text = "Max Distance", Default = "1000", Numeric = true, Finished = true,
-    Callback = function(v) aw.espMaxDist = tonumber(v) or 1000 end,
+antiExtraBox:AddToggle("AW_AntiAnchor", {
+    Text = "Anti Anchor", Default = false,
+    Callback = function(v) aw.antiAnchorEnabled = v end,
 })
-espBox:AddToggle("AW_ESPDistance", {
-    Text = "Distance Label", Default = false,
-    Callback = function(v) aw.espDistanceEnabled = v end,
-})
-espBox:AddToggle("AW_ESPOutline", {
-    Text = "Player Outline", Default = false,
-    Callback = function(v) aw.espOutlineEnabled = v end,
+antiExtraBox:AddToggle("AW_AntiFreeze", {
+    Text = "Anti Freeze", Default = false,
+    Callback = function(v) aw.antiFreezeEnabled = v end,
 })
 
--- ═══════════════════════════════════════════════════════════════
--- UI — Misc tab: Misc group (from AgarWare MainPage)
--- ═══════════════════════════════════════════════════════════════
+-- UI — Misc
 local miscBox = MiscTab:AddLeftGroupbox("Misc", "4483345998")
 miscBox:AddButton({ Text = "Rejoin Server", Func = rejoinServer })
 miscBox:AddToggle("AW_Gravity", {
@@ -1206,30 +1466,193 @@ miscBox:AddToggle("AW_RespawnAtDeath", {
     Callback = function(v) aw.respawnAtDeathEnabled = v end,
 })
 
--- ═══════════════════════════════════════════════════════════════
--- UI — Settings / Troll / MENU tabs (empty placeholders)
--- ═══════════════════════════════════════════════════════════════
-local settingsBox = SettingsTab:AddLeftGroupbox("Settings", "4483345998")
-settingsBox:AddLabel({
-    Text = "No content present in source dump for Settings tab. Placeholder created.",
-    DoesWrap = true,
+local miscInfoBox = MiscTab:AddRightGroupbox("Server Info", "4483345998")
+miscInfoBox:AddButton({
+    Text = "Copy Job ID",
+    Func = function()
+        if setclipboard then pcall(setclipboard, game.JobId) end
+        print("[PhantomWare] JobId:", game.JobId)
+    end,
+})
+miscInfoBox:AddButton({
+    Text = "Print Server Info",
+    Func = function()
+        print("[PhantomWare] PlaceId:", game.PlaceId)
+        print("[PhantomWare] JobId:", game.JobId)
+        print("[PhantomWare] Players:", #Players:GetPlayers())
+        pcall(function()
+            print("[PhantomWare] Ping:", Stats.Network.ServerStatsItem["Data Ping"]:GetValueString())
+        end)
+    end,
+})
+miscInfoBox:AddButton({
+    Text = "Auto Clicker Toggle",
+    Func = function()
+        aw.autoClickEnabled = not aw.autoClickEnabled
+        print("[PhantomWare] Auto clicker:", aw.autoClickEnabled and "ON" or "OFF")
+    end,
+})
+miscInfoBox:AddInput("AW_AutoClickDelay", {
+    Text = "Auto Click Delay (s)", Default = "0.1", Numeric = true, Finished = true,
+    Callback = function(v) aw.autoClickDelay = tonumber(v) or 0.1 end,
 })
 
-local trollBox = TrollTab:AddLeftGroupbox("Troll", "4483345998")
-trollBox:AddLabel({
-    Text = "No content present in source dump for Troll tab. Placeholder created.",
-    DoesWrap = true,
+-- UI — Settings
+local settingsBox = SettingsTab:AddLeftGroupbox("UI", "4483345998")
+settingsBox:AddButton({
+    Text = "Toggle UI (Right Shift)",
+    Func = function()
+        pcall(function() Library:Toggle() end)
+    end,
+})
+settingsBox:AddButton({
+    Text = "Save Config",
+    Func = function()
+        pcall(function() SaveManager:Save("phantom_config") end)
+    end,
+})
+settingsBox:AddButton({
+    Text = "Load Config",
+    Func = function()
+        pcall(function() SaveManager:Load("phantom_config") end)
+    end,
+})
+settingsBox:AddButton({
+    Text = "Reset Config Folder",
+    Func = function()
+        print("[PhantomWare] Config folder: PhantomWareReborn")
+    end,
 })
 
-local menuBox = MenuTab:AddLeftGroupbox("MENU", "4483345998")
-menuBox:AddLabel({
-    Text = "No content present in source dump for MENU tab. Placeholder created.",
-    DoesWrap = true,
+-- UI — Troll
+local trollBox = TrollTab:AddLeftGroupbox("Sounds", "4483345998")
+local soundId = "rbxassetid://131358121277081"
+trollBox:AddInput("Troll_SoundId", {
+    Text = "Sound ID", Default = soundId, Finished = true,
+    Callback = function(v) soundId = v end,
+})
+trollBox:AddButton({
+    Text = "Play Sound Once",
+    Func = function()
+        local s = Instance.new("Sound")
+        s.SoundId = soundId
+        s.Volume = 5
+        s.Parent = getHRP() or workspace
+        s:Play()
+        game:GetService("Debris"):AddItem(s, 10)
+    end,
+})
+trollBox:AddButton({
+    Text = "Stop All Sounds In Workspace",
+    Func = function()
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("Sound") then pcall(function() obj:Stop() end) end
+        end
+    end,
 })
 
--- ═══════════════════════════════════════════════════════════════
--- Information tab
--- ═══════════════════════════════════════════════════════════════
+local trollEffectsBox = TrollTab:AddRightGroupbox("Effects", "4483345998")
+trollEffectsBox:AddButton({
+    Text = "Spawn Firework (Near Self)",
+    Func = function()
+        local hrp = getHRP()
+        if not hrp then return end
+        local p = Instance.new("Part")
+        p.Anchored = true
+        p.CanCollide = false
+        p.Size = Vector3.new(1, 1, 1)
+        p.Transparency = 1
+        p.Position = hrp.Position + Vector3.new(0, 5, 0)
+        p.Parent = workspace
+        local e = Instance.new("ParticleEmitter")
+        e.Texture = "rbxassetid://243660364"
+        e.Rate = 60
+        e.Lifetime = NumberRange.new(0.5, 1.5)
+        e.Speed = NumberRange.new(15, 25)
+        e.SpreadAngle = Vector2.new(180, 180)
+        e.Color = ColorSequence.new(Color3.fromRGB(255, 100, 0), Color3.fromRGB(255, 255, 0))
+        e.Size = NumberSequence.new(1)
+        e.Parent = p
+        game:GetService("Debris"):AddItem(p, 3)
+    end,
+})
+trollEffectsBox:AddButton({
+    Text = "Print All Player Names",
+    Func = function()
+        for _, p in ipairs(Players:GetPlayers()) do
+            local hp = (p.Character and p.Character:FindFirstChild("Humanoid") and p.Character.Humanoid.Health) or 0
+            print(string.format("[%s] %s (%d hp)", p.Name, p.DisplayName, hp))
+        end
+    end,
+})
+
+-- UI — MENU
+local menuBox = MenuTab:AddLeftGroupbox("Menu", "4483345998")
+menuBox:AddButton({
+    Text = "Hide UI",
+    Func = function()
+        pcall(function() Library:Close() end)
+    end,
+})
+menuBox:AddButton({
+    Text = "Show UI (press RightShift if hidden)",
+    Func = function()
+        pcall(function() Library:Open() end)
+    end,
+})
+menuBox:AddButton({
+    Text = "Unload Script",
+    Func = function()
+        stopVisualizer()
+        pcall(function() Window:Destroy() end)
+        print("[PhantomWare] Unloaded")
+    end,
+})
+menuBox:AddButton({
+    Text = "Toggle Keybind: RightShift",
+    Func = function()
+        print("[PhantomWare] Press RightShift to toggle the UI")
+    end,
+})
+
+-- UI — Emotes (7yd7 loader)
+local SEVENYD7_URL = "https://scriptblox.com/raw/Universal-Script-7yd7-I-Emote-Script-48024"
+local sevenyd7Loaded = false
+
+local function load7yd7()
+    if sevenyd7Loaded then
+        print("[PhantomWare] 7yd7 already loaded")
+        return
+    end
+    local ok, err = pcall(function()
+        local src = game:HttpGet(SEVENYD7_URL)
+        if not src or src == "" then error("empty source") end
+        loadstring(src)()
+    end)
+    if ok then
+        sevenyd7Loaded = true
+        print("[PhantomWare] 7yd7 emote & animation loaded")
+    else
+        warn("[PhantomWare] 7yd7 load failed: " .. tostring(err))
+    end
+end
+
+local emoteBox = EmotesTab:AddLeftGroupbox("7yd7 Emote & Animation", "4483345998")
+emoteBox:AddLabel({
+    Text = "Loads the 7yd7 emote & animation script. Brings custom animation sets, favorite emote pages, themes, emote speed control, HUD editor, and animation editor.",
+    DoesWrap = true,
+})
+emoteBox:AddDivider()
+emoteBox:AddButton({ Text = "Load 7yd7 Now", Func = load7yd7 })
+emoteBox:AddToggle("AW_AutoLoad7yd7", {
+    Text = "Auto-load on script start", Default = false,
+    Callback = function(v)
+        aw.autoLoad7yd7 = v
+        if v then load7yd7() end
+    end,
+})
+
+-- UI — Information
 local aboutBox = InfoTab:AddLeftGroupbox("About", "4483345998")
 aboutBox:AddLabel({
     Text = "Phantom Ware Reborn v1 (beta)\n\nA visual orbiter utility built on the Obsidian UI library. Everything in this build is client-side visual only — no game state is modified.",
@@ -1280,9 +1703,11 @@ usageBox:AddButton({
         print("[PhantomWare] presets loaded:", #presetOptions)
         print("[PhantomWare] active preset:", activePresetName)
         print("[PhantomWare] tracked parts:", countTracked())
+        print("[PhantomWare] characters:", #Players:GetPlayers())
     end,
 })
 
 pcall(function() SaveManager:LoadAutoloadConfig() end)
+if aw.autoLoad7yd7 then load7yd7() end
 
 print("[PhantomWare] Phantom ware reborn v1 (beta) LOADED!")
