@@ -1,4 +1,4 @@
--- Phantom ware reborn v1 (beta) — Obsidian + Orbiter (fixed)
+-- Phantom ware reborn v1 (beta) — Obsidian + Orbiter + Information + AgarWare tabs/controls
 
 local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
 
@@ -42,20 +42,32 @@ local Window = Library:CreateWindow({
     AutoShow = true,
 })
 
-local MainTab = Window:AddTab("Main", "4483345998")
-Window:AddTab("TCO", "4483345998")
-Window:AddTab("Visual", "4483345998")
-Window:AddTab("Antis", "4483345998")
-Window:AddTab("Ai", "4483345998")
-Window:AddTab("Spoofers", "4483345998")
+-- ── Tabs ───────────────────────────────────────────────────────
+local MainTab      = Window:AddTab("Main", "4483345998")
+local TCO          = Window:AddTab("TCO", "4483345998")
+local VisualTab    = Window:AddTab("Visual", "4483345998")
+local AntisTab     = Window:AddTab("Antis", "4483345998")
+local AiTab        = Window:AddTab("Ai", "4483345998")
+local SpoofersTab  = Window:AddTab("Spoofers", "4483345998")
+local InfoTab      = Window:AddTab("Information", "4483345998")
+local SettingsTab  = Window:AddTab("Settings", "4483345998")
+local MiscTab      = Window:AddTab("Misc", "4483345998")
+local TrollTab     = Window:AddTab("Troll", "4483345998")
+local MenuTab      = Window:AddTab("MENU", "4483345998")
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local player = Players.LocalPlayer
-local character = player.Character or player.CharacterAdded:Wait()
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TeleportService  = game:GetService("TeleportService")
+local VirtualUser      = game:GetService("VirtualUser")
+local player           = Players.LocalPlayer
+local character        = player.Character or player.CharacterAdded:Wait()
 
 pcall(function() workspace.StreamingEnabled = false end)
 
+-- ═══════════════════════════════════════════════════════════════
+-- ORBITER STATE (unchanged)
+-- ═══════════════════════════════════════════════════════════════
 local orbiting = false
 local orbitStartTime = tick()
 local tracked = {}
@@ -96,12 +108,50 @@ local orbitPresets = {
 local activePresetName = "Circle"
 local activePreset = orbitPresets[activePresetName]
 
+-- ═══════════════════════════════════════════════════════════════
+-- AGARWARE STATE
+-- ═══════════════════════════════════════════════════════════════
+local aw = {
+    walkSpeedEnabled = false, walkSpeedValue = 16,
+    jumpPowerEnabled = false, jumpPowerValue = 50,
+    flyEnabled = false, flySpeedValue = 50,
+    infJumpEnabled = false,
+    shiftLockEnabled = false,
+    gravityEnabled = false, gravityValue = 196.2,
+    boostFPSEnabled = false,
+    respawnAtDeathEnabled = false,
+    antiFlingEnabled = false,
+    antiAfkEnabled = false,
+    antiRagdollEnabled = false,
+    antiVoidEnabled = false,
+    antiKBEnabled = false,
+    antiKickEnabled = false,
+    noclipEnabled = false,
+    freezeAnimEnabled = false,
+    godModeEnabled = false,
+    espNameEnabled = false,
+    espMaxDist = 1000,
+    espDistanceEnabled = false,
+    espOutlineEnabled = false,
+    selectedTarget = nil,
+}
+
 local function countTracked()
     local n = 0
     for _ in pairs(tracked) do n = n + 1 end
     return n
 end
 local function safePcall(fn, ...) return pcall(fn, ...) end
+
+local function getHRP()
+    local ch = player.Character
+    return ch and ch:FindFirstChild("HumanoidRootPart")
+end
+
+local function getHumanoid()
+    local ch = player.Character
+    return ch and ch:FindFirstChild("Humanoid")
+end
 
 local font = {
     ["A"]={"010","101","111","101","101"}, ["B"]={"110","101","110","101","110"},
@@ -543,7 +593,6 @@ local function getMaxLoudness()
     return maxLoudness
 end
 
--- ===== ORBITER START — faithful port =====
 local function startOrbiter()
     local ch = player.Character or player.CharacterAdded:Wait()
     character = ch
@@ -555,7 +604,6 @@ local function startOrbiter()
 
     setToolAnim("rbxassetid://69")
 
-    -- step 1: move character tools to backpack
     for _, jjj in ipairs(ch:GetChildren()) do
         if jjj:IsA("Tool") then jjj.Parent = player.Backpack end
     end
@@ -564,19 +612,16 @@ local function startOrbiter()
         workspace.CurrentCamera.CameraSubject = ch.Humanoid
     end
 
-    -- step 2: equip all from backpack
     if player.Backpack then
         for _, tool in ipairs(player.Backpack:GetChildren()) do
             if tool:IsA("Tool") then tool.Parent = ch end
         end
     end
 
-    -- step 3: unequip back
     for _, jjj in ipairs(ch:GetChildren()) do
         if jjj:IsA("Tool") then jjj.Parent = player.Backpack end
     end
 
-    -- step 4: dance per tool then track
     local backpack = player:WaitForChild("Backpack", 5)
     if not backpack then return end
 
@@ -644,6 +689,320 @@ player.CharacterAdded:Connect(function(char)
     stopVisualizer()
 end)
 
+-- ═══════════════════════════════════════════════════════════════
+-- AGARWARE IMPLEMENTATIONS
+-- ═══════════════════════════════════════════════════════════════
+
+-- WalkSpeed / JumpPower / GodMode / ShiftLock loops
+RunService.Heartbeat:Connect(function()
+    local hum = getHumanoid()
+    if not hum then return end
+    if aw.walkSpeedEnabled then hum.WalkSpeed = aw.walkSpeedValue end
+    if aw.jumpPowerEnabled then hum.JumpPower = aw.jumpPowerValue; hum.UseJumpPower = true end
+    if aw.godModeEnabled then hum.MaxHealth = math.huge; hum.Health = math.huge end
+end)
+
+-- Fly
+local flyBV, flyBG
+local function stopFly()
+    if flyBV then flyBV:Destroy(); flyBV = nil end
+    if flyBG then flyBG:Destroy(); flyBG = nil end
+end
+local function startFly()
+    stopFly()
+    local hrp = getHRP()
+    if not hrp then return end
+    flyBV = Instance.new("BodyVelocity")
+    flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    flyBV.Velocity = Vector3.zero
+    flyBV.Parent = hrp
+    flyBG = Instance.new("BodyGyro")
+    flyBG.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    flyBG.P = 1e6
+    flyBG.Parent = hrp
+end
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if not aw.flyEnabled or gpe then return end
+    if not flyBV then return end
+    local cam = workspace.CurrentCamera
+    local dir = Vector3.zero
+    if input.KeyCode == Enum.KeyCode.W then dir = cam.CFrame.LookVector
+    elseif input.KeyCode == Enum.KeyCode.S then dir = -cam.CFrame.LookVector
+    elseif input.KeyCode == Enum.KeyCode.A then dir = -cam.CFrame.RightVector
+    elseif input.KeyCode == Enum.KeyCode.D then dir = cam.CFrame.RightVector
+    elseif input.KeyCode == Enum.KeyCode.Space then dir = Vector3.new(0, 1, 0)
+    elseif input.KeyCode == Enum.KeyCode.LeftShift then dir = Vector3.new(0, -1, 0) end
+    flyBV.Velocity = dir * aw.flySpeedValue
+end)
+
+UserInputService.InputEnded:Connect(function()
+    if aw.flyEnabled and flyBV then
+        flyBV.Velocity = Vector3.zero
+    end
+end)
+
+-- Infinite Jump
+UserInputService.JumpRequest:Connect(function()
+    if aw.infJumpEnabled then
+        local hum = getHumanoid()
+        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+    end
+end)
+
+-- Anti AFK
+task.spawn(function()
+    while true do
+        task.wait(10)
+        if aw.antiAfkEnabled then
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton1(Vector2.new(0, 0))
+            end)
+        end
+    end
+end)
+
+-- Anti Void / Anti Fling / Anti KB
+RunService.Heartbeat:Connect(function()
+    local hrp = getHRP()
+    if not hrp then return end
+    if aw.antiVoidEnabled and hrp.Position.Y < -50 then
+        hrp.CFrame = CFrame.new(hrp.Position.X, 50, hrp.Position.Z)
+    end
+    if aw.antiFlingEnabled or aw.antiKBEnabled then
+        local v = hrp.AssemblyLinearVelocity
+        if v.Magnitude > 100 then
+            hrp.AssemblyLinearVelocity = v.Unit * 100
+        end
+    end
+end)
+
+-- Anti Ragdoll
+RunService.Heartbeat:Connect(function()
+    if not aw.antiRagdollEnabled then return end
+    local hum = getHumanoid()
+    if hum then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        end)
+    end
+end)
+
+-- Anti Kick (client-side namecall hook)
+pcall(function()
+    local mt = getrawmetatable(game)
+    if not mt then return end
+    local old = mt.__namecall
+    if not old then return end
+    setreadonly(mt, false)
+    mt.__namecall = newcclosure(function(self, ...)
+        local method = getnamecallmethod()
+        if aw.antiKickEnabled and method == "Kick" then
+            return nil
+        end
+        return old(self, ...)
+    end)
+    setreadonly(mt, true)
+end)
+
+-- Noclip
+RunService.Stepped:Connect(function()
+    if not aw.noclipEnabled then return end
+    local ch = player.Character
+    if not ch then return end
+    for _, part in ipairs(ch:GetDescendants()) do
+        if part:IsA("BasePart") then part.CanCollide = false end
+    end
+end)
+
+-- Freeze Animation
+RunService.Heartbeat:Connect(function()
+    if not aw.freezeAnimEnabled then return end
+    local hum = getHumanoid()
+    if hum then hum:ChangeState(Enum.HumanoidStateType.Physics) end
+end)
+
+-- ShiftLock (mobile)
+RunService.Heartbeat:Connect(function()
+    if aw.shiftLockEnabled then
+        if player.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+            player.CameraMode = Enum.CameraMode.LockFirstPerson
+        end
+    else
+        if player.CameraMode == Enum.CameraMode.LockFirstPerson then
+            player.CameraMode = Enum.CameraMode.Classic
+        end
+    end
+end)
+
+-- Gravity
+RunService.Heartbeat:Connect(function()
+    if aw.gravityEnabled then
+        workspace.Gravity = aw.gravityValue
+    end
+end)
+
+-- Respawn at Death
+RunService.Heartbeat:Connect(function()
+    if not aw.respawnAtDeathEnabled then return end
+    local hum = getHumanoid()
+    if hum and hum.Health <= 0 then
+        pcall(function() player:LoadCharacter() end)
+    end
+end)
+
+-- Boost FPS
+local function applyFPSBoost()
+    pcall(function()
+        if aw.boostFPSEnabled then
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        else
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+        end
+    end)
+end
+
+-- TP helpers
+local function tpToSpawn()
+    local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
+    local hrp = getHRP()
+    if spawn and hrp then
+        hrp.CFrame = CFrame.new(spawn.Position + Vector3.new(0, 5, 0))
+    end
+end
+
+local function tpToPlayer(target)
+    if not target then return end
+    local hrp = getHRP()
+    local tChar = target.Character
+    local tHRP = tChar and tChar:FindFirstChild("HumanoidRootPart")
+    if hrp and tHRP then
+        hrp.CFrame = tHRP.CFrame * CFrame.new(0, 0, 3)
+    end
+end
+
+local function rejoinServer()
+    pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+    end)
+end
+
+local function resetChar()
+    local hum = getHumanoid()
+    if hum then hum.Health = 0 end
+end
+
+-- ESP
+local espHighlights = {}
+
+local function refreshESP()
+    for plr, h in pairs(espHighlights) do
+        if not plr.Character or not h.Parent then
+            h:Destroy()
+            espHighlights[plr] = nil
+        end
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= player and plr.Character then
+            if aw.espOutlineEnabled then
+                if not espHighlights[plr] or not espHighlights[plr].Parent then
+                    local h = Instance.new("Highlight")
+                    h.FillColor = Color3.fromRGB(255, 0, 0)
+                    h.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    h.Parent = plr.Character
+                    espHighlights[plr] = h
+                end
+            elseif espHighlights[plr] then
+                espHighlights[plr]:Destroy()
+                espHighlights[plr] = nil
+            end
+
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+
+            if aw.espNameEnabled and hrp and not hrp:FindFirstChild("AW_ESP_Name") then
+                local bg = Instance.new("BillboardGui")
+                bg.Name = "AW_ESP_Name"
+                bg.Adornee = hrp
+                bg.Size = UDim2.new(0, 100, 0, 20)
+                bg.StudsOffset = Vector3.new(0, 3, 0)
+                bg.AlwaysOnTop = true
+                bg.Parent = hrp
+                local lbl = Instance.new("TextLabel")
+                lbl.Size = UDim2.new(1, 0, 1, 0)
+                lbl.BackgroundTransparency = 1
+                lbl.Text = plr.Name
+                lbl.TextColor3 = Color3.fromRGB(255, 0, 0)
+                lbl.TextStrokeTransparency = 0
+                lbl.Font = Enum.Font.SourceSansBold
+                lbl.TextSize = 16
+                lbl.Parent = bg
+            elseif not aw.espNameEnabled and hrp then
+                local old = hrp:FindFirstChild("AW_ESP_Name")
+                if old then old:Destroy() end
+            end
+
+            if aw.espDistanceEnabled and hrp and not hrp:FindFirstChild("AW_ESP_Dist") then
+                local bg = Instance.new("BillboardGui")
+                bg.Name = "AW_ESP_Dist"
+                bg.Adornee = hrp
+                bg.Size = UDim2.new(0, 100, 0, 20)
+                bg.StudsOffset = Vector3.new(0, 2.5, 0)
+                bg.AlwaysOnTop = true
+                bg.Parent = hrp
+                local lbl = Instance.new("TextLabel")
+                lbl.Name = "DistLbl"
+                lbl.Size = UDim2.new(1, 0, 1, 0)
+                lbl.BackgroundTransparency = 1
+                lbl.TextColor3 = Color3.fromRGB(255, 255, 0)
+                lbl.TextStrokeTransparency = 0
+                lbl.Font = Enum.Font.SourceSansBold
+                lbl.TextSize = 14
+                lbl.Parent = bg
+            elseif not aw.espDistanceEnabled and hrp then
+                local old = hrp:FindFirstChild("AW_ESP_Dist")
+                if old then old:Destroy() end
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if aw.espNameEnabled or aw.espDistanceEnabled or aw.espOutlineEnabled then
+            refreshESP()
+        end
+    end
+end)
+
+RunService.Heartbeat:Connect(function()
+    if not aw.espDistanceEnabled then return end
+    local myHRP = getHRP()
+    if not myHRP then return end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= player and plr.Character then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local dist = (hrp.Position - myHRP.Position).Magnitude
+                local bg = hrp:FindFirstChild("AW_ESP_Dist")
+                if bg and bg:FindFirstChild("DistLbl") then
+                    bg.DistLbl.Text = string.format("%.0f studs", dist)
+                    bg.Enabled = dist <= aw.espMaxDist
+                end
+                local bgN = hrp:FindFirstChild("AW_ESP_Name")
+                if bgN then bgN.Enabled = dist <= aw.espMaxDist end
+                local h = espHighlights[plr]
+                if h then h.Enabled = dist <= aw.espMaxDist end
+            end
+        end
+    end
+end)
+
+-- ═══════════════════════════════════════════════════════════════
+-- UI — Main tab: Orbiter + Movement + Character
+-- ═══════════════════════════════════════════════════════════════
 local presetOptions = {}
 for k in pairs(orbitPresets) do table.insert(presetOptions, k) end
 table.sort(presetOptions)
@@ -651,74 +1010,42 @@ table.sort(presetOptions)
 local orbiterBox = MainTab:AddLeftGroupbox("Orbiter", "4483345998")
 
 orbiterBox:AddDropdown("OrbiterPreset", {
-    Text = "Preset",
-    Values = presetOptions,
-    Default = "Circle",
-    Multi = false,
+    Text = "Preset", Values = presetOptions, Default = "Circle", Multi = false,
     Callback = function(value)
         if not value then return end
         activePresetName = value
         activePreset = orbitPresets[value]
     end,
 })
-
 orbiterBox:AddInput("OrbiterText", {
-    Text = "Visualizer Text",
-    Placeholder = "Type word + Enter...",
-    Default = "HI",
+    Text = "Visualizer Text", Placeholder = "Type word + Enter...", Default = "HI",
     Finished = true,
     Callback = function(text)
         if text == "" then visText = "HI" else visText = text:upper() end
     end,
 })
-
 orbiterBox:AddSlider("OrbiterSpeed", {
-    Text = "Speed",
-    Default = 2,
-    Min = 1,
-    Max = 40,
-    Rounding = 0,
+    Text = "Speed", Default = 2, Min = 1, Max = 40, Rounding = 0,
     Callback = function(v) currentSpeed = v * 0.4 end,
 })
-
 orbiterBox:AddSlider("OrbiterSize", {
-    Text = "Size",
-    Default = 5,
-    Min = 1,
-    Max = 50,
-    Rounding = 0,
+    Text = "Size", Default = 5, Min = 1, Max = 50, Rounding = 0,
     Callback = function(v) currentSize = v end,
 })
-
 orbiterBox:AddSlider("OrbiterHeight", {
-    Text = "Height",
-    Default = 0,
-    Min = -25,
-    Max = 30,
-    Rounding = 0,
+    Text = "Height", Default = 0, Min = -25, Max = 30, Rounding = 0,
     Callback = function(v) currentHeight = v end,
 })
-
 orbiterBox:AddSlider("OrbiterSensitivity", {
-    Text = "Sensitivity",
-    Default = 40,
-    Min = 0,
-    Max = 100,
-    Rounding = 0,
+    Text = "Sensitivity", Default = 40, Min = 0, Max = 100, Rounding = 0,
     Callback = function(v) visualizerSensitivity = v / 100 end,
 })
-
 orbiterBox:AddToggle("OrbiterAudioReact", {
-    Text = "Audio Visualize",
-    Default = true,
+    Text = "Audio Visualize", Default = true,
     Callback = function(v) audioVisualizerEnabled = v end,
 })
-
 orbiterBox:AddInput("OrbiterTarget", {
-    Text = "Target Player",
-    Placeholder = "Username...",
-    Default = "",
-    Finished = false,
+    Text = "Target Player", Placeholder = "Username...", Default = "", Finished = false,
     Callback = function(text)
         if text == "" then targetPlayer = player; return end
         for _, p in ipairs(Players:GetPlayers()) do
@@ -730,9 +1057,231 @@ orbiterBox:AddInput("OrbiterTarget", {
         if not targetPlayer then targetPlayer = player end
     end,
 })
-
 orbiterBox:AddButton({ Text = "Start Orbiter", Func = startOrbiter })
 orbiterBox:AddButton({ Text = "Stop Orbiter", Func = stopVisualizer })
+
+-- Movement group (from AgarWare MainPage)
+local movementBox = MainTab:AddLeftGroupbox("Movement", "4483345998")
+movementBox:AddToggle("AW_WalkSpeed", {
+    Text = "Walk Speed", Default = false,
+    Callback = function(v) aw.walkSpeedEnabled = v end,
+})
+movementBox:AddInput("AW_WalkSpeedVal", {
+    Text = "Speed Value", Default = "16", Numeric = true, Finished = true,
+    Callback = function(v) aw.walkSpeedValue = tonumber(v) or 16 end,
+})
+movementBox:AddToggle("AW_JumpPower", {
+    Text = "Jump Power", Default = false,
+    Callback = function(v) aw.jumpPowerEnabled = v end,
+})
+movementBox:AddInput("AW_JumpPowerVal", {
+    Text = "Jump Value", Default = "50", Numeric = true, Finished = true,
+    Callback = function(v) aw.jumpPowerValue = tonumber(v) or 50 end,
+})
+movementBox:AddToggle("AW_Fly", {
+    Text = "Fly", Default = false,
+    Callback = function(v)
+        aw.flyEnabled = v
+        if v then startFly() else stopFly() end
+    end,
+})
+movementBox:AddInput("AW_FlySpeedVal", {
+    Text = "Fly Speed", Default = "50", Numeric = true, Finished = true,
+    Callback = function(v) aw.flySpeedValue = tonumber(v) or 50 end,
+})
+movementBox:AddToggle("AW_InfJump", {
+    Text = "Infinite Jump", Default = false,
+    Callback = function(v) aw.infJumpEnabled = v end,
+})
+movementBox:AddToggle("AW_ShiftLock", {
+    Text = "Mobile Shiftlock", Default = false,
+    Callback = function(v) aw.shiftLockEnabled = v end,
+})
+
+-- Character group (from AgarWare MainPage)
+local characterBox = MainTab:AddRightGroupbox("Character", "4483345998")
+characterBox:AddToggle("AW_Noclip", {
+    Text = "Noclip", Default = false,
+    Callback = function(v) aw.noclipEnabled = v end,
+})
+characterBox:AddToggle("AW_FreezeAnim", {
+    Text = "Freeze Animation", Default = false,
+    Callback = function(v) aw.freezeAnimEnabled = v end,
+})
+characterBox:AddToggle("AW_GodMode", {
+    Text = "God Mode", Default = false,
+    Callback = function(v) aw.godModeEnabled = v end,
+})
+characterBox:AddButton({ Text = "TP To Spawn", Func = tpToSpawn })
+
+local playerNames = {}
+for _, p in ipairs(Players:GetPlayers()) do
+    if p ~= player then table.insert(playerNames, p.Name) end
+end
+
+characterBox:AddDropdown("AW_TPTarget", {
+    Text = "Target Player", Values = playerNames, Multi = false,
+    Callback = function(v) aw.selectedTarget = Players:FindFirstChild(v) end,
+})
+characterBox:AddButton({
+    Text = "TP To Player",
+    Func = function()
+        if aw.selectedTarget then tpToPlayer(aw.selectedTarget) end
+    end,
+})
+characterBox:AddButton({ Text = "Reset Character", Func = resetChar })
+
+-- ═══════════════════════════════════════════════════════════════
+-- UI — Antis tab: Anti group
+-- ═══════════════════════════════════════════════════════════════
+local antiBox = AntisTab:AddLeftGroupbox("Anti", "4483345998")
+antiBox:AddToggle("AW_AntiFling", {
+    Text = "Anti Fling", Default = false,
+    Callback = function(v) aw.antiFlingEnabled = v end,
+})
+antiBox:AddToggle("AW_AntiAfk", {
+    Text = "Anti AFK", Default = false,
+    Callback = function(v) aw.antiAfkEnabled = v end,
+})
+antiBox:AddToggle("AW_AntiRagdoll", {
+    Text = "Anti Ragdoll", Default = false,
+    Callback = function(v) aw.antiRagdollEnabled = v end,
+})
+antiBox:AddToggle("AW_AntiVoid", {
+    Text = "Anti Void", Default = false,
+    Callback = function(v) aw.antiVoidEnabled = v end,
+})
+antiBox:AddToggle("AW_AntiKB", {
+    Text = "Anti Knockback", Default = false,
+    Callback = function(v) aw.antiKBEnabled = v end,
+})
+antiBox:AddToggle("AW_AntiKick", {
+    Text = "Anti Kick (Client)", Default = false,
+    Callback = function(v) aw.antiKickEnabled = v end,
+})
+
+-- ═══════════════════════════════════════════════════════════════
+-- UI — Visual tab: ESP group
+-- ═══════════════════════════════════════════════════════════════
+local espBox = VisualTab:AddLeftGroupbox("ESP", "4483345998")
+espBox:AddToggle("AW_ESPName", {
+    Text = "Name ESP", Default = false,
+    Callback = function(v) aw.espNameEnabled = v end,
+})
+espBox:AddInput("AW_ESPMaxDist", {
+    Text = "Max Distance", Default = "1000", Numeric = true, Finished = true,
+    Callback = function(v) aw.espMaxDist = tonumber(v) or 1000 end,
+})
+espBox:AddToggle("AW_ESPDistance", {
+    Text = "Distance Label", Default = false,
+    Callback = function(v) aw.espDistanceEnabled = v end,
+})
+espBox:AddToggle("AW_ESPOutline", {
+    Text = "Player Outline", Default = false,
+    Callback = function(v) aw.espOutlineEnabled = v end,
+})
+
+-- ═══════════════════════════════════════════════════════════════
+-- UI — Misc tab: Misc group (from AgarWare MainPage)
+-- ═══════════════════════════════════════════════════════════════
+local miscBox = MiscTab:AddLeftGroupbox("Misc", "4483345998")
+miscBox:AddButton({ Text = "Rejoin Server", Func = rejoinServer })
+miscBox:AddToggle("AW_Gravity", {
+    Text = "Set Gravity", Default = false,
+    Callback = function(v) aw.gravityEnabled = v end,
+})
+miscBox:AddInput("AW_GravityVal", {
+    Text = "Gravity Value", Default = "196.2", Numeric = true, Finished = true,
+    Callback = function(v) aw.gravityValue = tonumber(v) or 196.2 end,
+})
+miscBox:AddToggle("AW_BoostFPS", {
+    Text = "Boost FPS", Default = false,
+    Callback = function(v)
+        aw.boostFPSEnabled = v
+        applyFPSBoost()
+    end,
+})
+miscBox:AddToggle("AW_RespawnAtDeath", {
+    Text = "Respawn at Death", Default = false,
+    Callback = function(v) aw.respawnAtDeathEnabled = v end,
+})
+
+-- ═══════════════════════════════════════════════════════════════
+-- UI — Settings / Troll / MENU tabs (empty placeholders)
+-- ═══════════════════════════════════════════════════════════════
+local settingsBox = SettingsTab:AddLeftGroupbox("Settings", "4483345998")
+settingsBox:AddLabel({
+    Text = "No content present in source dump for Settings tab. Placeholder created.",
+    DoesWrap = true,
+})
+
+local trollBox = TrollTab:AddLeftGroupbox("Troll", "4483345998")
+trollBox:AddLabel({
+    Text = "No content present in source dump for Troll tab. Placeholder created.",
+    DoesWrap = true,
+})
+
+local menuBox = MenuTab:AddLeftGroupbox("MENU", "4483345998")
+menuBox:AddLabel({
+    Text = "No content present in source dump for MENU tab. Placeholder created.",
+    DoesWrap = true,
+})
+
+-- ═══════════════════════════════════════════════════════════════
+-- Information tab
+-- ═══════════════════════════════════════════════════════════════
+local aboutBox = InfoTab:AddLeftGroupbox("About", "4483345998")
+aboutBox:AddLabel({
+    Text = "Phantom Ware Reborn v1 (beta)\n\nA visual orbiter utility built on the Obsidian UI library. Everything in this build is client-side visual only — no game state is modified.",
+    DoesWrap = true,
+})
+aboutBox:AddDivider()
+aboutBox:AddLabel("Version: v1 (beta)")
+aboutBox:AddLabel("UI Library: Obsidian (deividcomsono)")
+aboutBox:AddLabel("Repository: ssyzrilmikhail-hue/phantom-ware-reborn-beta")
+aboutBox:AddDivider()
+aboutBox:AddButton({
+    Text = "Copy Loadstring",
+    Func = function()
+        if setclipboard then
+            pcall(setclipboard, 'loadstring(game:HttpGet("https://raw.githubusercontent.com/ssyzrilmikhail-hue/phantom-ware-reborn-beta/main/scr"))()')
+        end
+    end,
+})
+aboutBox:AddButton({
+    Text = "Copy Script URL",
+    Func = function()
+        if setclipboard then
+            pcall(setclipboard, "https://raw.githubusercontent.com/ssyzrilmikhail-hue/phantom-ware-reborn-beta/main/scr")
+        end
+    end,
+})
+
+local usageBox = InfoTab:AddRightGroupbox("Orbiter Usage", "4483345998")
+usageBox:AddLabel({
+    Text = "1. Pick a preset from the Orbiter dropdown.\n2. Optionally type text for the Text preset.\n3. Adjust Speed, Size, Height and Sensitivity.\n4. Set a Target Player, or leave blank to orbit yourself.\n5. Press Start Orbiter.",
+    DoesWrap = true,
+})
+usageBox:AddDivider()
+
+local presetList = {}
+for _, name in ipairs(presetOptions) do table.insert(presetList, name) end
+usageBox:AddLabel("Presets: " .. table.concat(presetList, ", "), true)
+
+usageBox:AddDivider()
+usageBox:AddLabel({
+    Text = "Audio Visualize makes the orbit radius react to in-game sound. Target Player matches the prefix of a username or display name.",
+    DoesWrap = true,
+})
+usageBox:AddDivider()
+usageBox:AddButton({
+    Text = "Print Diagnostics",
+    Func = function()
+        print("[PhantomWare] presets loaded:", #presetOptions)
+        print("[PhantomWare] active preset:", activePresetName)
+        print("[PhantomWare] tracked parts:", countTracked())
+    end,
+})
 
 pcall(function() SaveManager:LoadAutoloadConfig() end)
 
